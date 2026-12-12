@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Se Reprovou, Estude</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:#17233b;font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0f1b33;color:#fff;padding:10px 14px}
+header b{font-size:1.1rem}nav{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px}
+nav a{white-space:nowrap;color:#cfe0ff;text-decoration:none;padding:6px 12px;border-radius:20px;border:1px solid #2b3d63;font-size:.9rem}
+nav a.on{background:#2563eb;border-color:#2563eb;color:#fff}
+main{max-width:980px;margin:auto;padding:14px}
+.card{background:#fff;border:1px solid #dde5f2;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #0f1b330a}
+h1{font-size:1.6rem;line-height:1.25;margin:.2em 0}h2{font-size:1.2rem;margin:0 0 8px;color:#1d4ed8}h3{font-size:1rem;margin:14px 0 4px}
+button,select,input{font:inherit;border-radius:9px;border:1px solid #2563eb;padding:7px 12px;background:#fff;color:#1d4ed8}
+button{cursor:pointer;font-weight:600}button.p{background:#2563eb;color:#fff}button:disabled{opacity:.4;cursor:default}
+input,select{color:#17233b;border-color:#b8c6e0}input[type=number]{width:100px}input[type=range]{width:100%;padding:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{border:1px solid #dde5f2;padding:6px 8px;text-align:center}th{background:#eaf1ff}
+svg{display:block;font-family:inherit}
+.tag{display:inline-block;padding:2px 10px;border-radius:20px;background:#eaf1ff;color:#1d4ed8;font-weight:600;margin:2px}
+.warn{background:#fff8e6;border-color:#f2c655}.formula{background:#eaf1ff;border-left:4px solid #2563eb;padding:8px 12px;margin:8px 0;border-radius:6px}
+.ok{color:#087a45;font-weight:700}.no{color:#c22b2b;font-weight:700}
+ol.ev li{margin-bottom:8px}summary{cursor:pointer;font-weight:600;color:#1d4ed8}
+.q{border-top:1px solid #e5ebf5;padding:10px 0}
+</style>
+</head>
+<body>
+<header><b>📘 Se Reprovou, Estude</b><nav id="nav"></nav></header>
+<main id="app"></main>
+<script>
+"use strict";
+const EXAM=[{id:"T1",c:0,d:10,p:2},{id:"T2",c:1,d:4,p:3},{id:"T3",c:2,d:3,p:1}];
+const OTHER=[{id:"T1",c:0,d:7,p:1},{id:"T2",c:2,d:4,p:2},{id:"T3",c:3,d:1,p:3}];
+const COL={T1:"#2563eb",T2:"#ea6a1f",T3:"#0a9b78"};
+const Q=2,CS=2;
+const POL={fcfs:"FCFS (FIFO)",sjf:"SJF",srtf:"SRTF",prio:"Prioridade",priop:"Prioridade preemptiva",rr:"Round Robin"};
+const ORDER=Object.keys(POL);
+
+/* ---------- motor: simula 1 u.t. por vez ---------- */
+function sim(pol,tasks){
+ const rem={},end={},T={};tasks.forEach(x=>{rem[x.id]=x.d;T[x.id]=x});
+ const num=id=>+id.slice(1),ticks=[],events=[];
+ let t=0,cur=null,used=0,queue=[],pend=null,cs=0,last=null;
+ const key={fcfs:id=>T[id].c,sjf:id=>T[id].d,srtf:id=>rem[id],prio:id=>-T[id].p,priop:id=>-T[id].p}[pol];
+ const desc={fcfs:id=>"chegou em "+T[id].c,sjf:id=>"duração "+T[id].d,srtf:id=>"restam "+rem[id],prio:id=>"prioridade "+T[id].p,priop:id=>"prioridade "+T[id].p}[pol];
+ const rule={fcfs:"chegou primeiro",sjf:"tem a menor duração",srtf:"tem o menor tempo restante",prio:"tem a maior prioridade",priop:"tem a maior prioridade"}[pol];
+ while(Object.values(rem).some(v=>v>0)&&t<500){
+  const msg=[];
+  const arr=tasks.filter(x=>x.c===t).map(x=>x.id);
+  if(arr.length)msg.push("Chegou: "+arr.join(", ")+".");
+  if(cur&&rem[cur]===0){msg.push(cur+" terminou (instante "+t+").");cur=null}
+  let run=null;
+  if(pol==="rr"){
+   queue.push(...arr);
+   if(cur&&used===Q){msg.push("Acabou o quantum de "+cur+" (restam "+rem[cur]+"): vai para o FIM da fila.");queue.push(cur);cur=null}
+   if(!cur&&!pend&&queue.length){
+    const n=queue.shift();
+    if(last&&last!==n){pend=n;cs=CS;msg.push("Começa a troca de contexto de "+last+" para "+n+" ("+CS+" u.t.).")}
+    else{cur=n;used=0;msg.push(last===n?n+" está sozinha: ganha outro quantum, sem troca de contexto.":n+" é a primeira da fila e executa.")}
+   }
+   if(pend&&cs===0){cur=pend;pend=null;used=0;msg.push("Troca concluída: "+cur+" executa.")}
+   if(pend){run="CS";cs--}else run=cur;
+  }else{
+   const ready=tasks.filter(x=>x.c<=t&&rem[x.id]>0).map(x=>x.id);
+   const pre=pol==="srtf"||pol==="priop";
+   if(ready.length&&(!cur||(pre&&(arr.length)))){
+    const s=[...ready].sort((a,b)=>key(a)-key(b)||num(a)-num(b)),n=s[0];
+    const list=ready.map(i=>i+" ("+desc(i)+")").join(", ");
+    const tie=s[1]&&key(s[1])===key(n)?" Há empate, e vence o menor número.":"";
+    if(!cur)msg.push("Prontas: "+list+". Escolhida: "+n+", porque "+(ready.length===1?"é a única pronta.":rule+"."+tie));
+    else if(n!==cur)msg.push("Comparando "+list+": "+n+" "+rule+" e INTERROMPE "+cur+".");
+    else msg.push("Comparando "+list+": "+cur+" continua."+tie);
+    cur=n;
+   }else if(arr.length&&cur&&arr.some(a=>a!==cur))msg.push(cur+" continua: a política não interrompe quem já está executando.");
+   run=cur;
+  }
+  const q=pol==="rr"?(pend?[pend,...queue]:[...queue]):tasks.filter(x=>x.c<=t&&rem[x.id]>0&&x.id!==run).map(x=>x.id).sort((a,b)=>key(a)-key(b)||num(a)-num(b));
+  ticks.push({run,q,rem:{...rem}});
+  if(msg.length)events.push({t,text:msg.join(" ")});
+  if(run&&run!=="CS"){rem[run]--;used++;last=run;if(rem[run]===0)end[run]=t+1}
+  t++;
+ }
+ events.push({t,text:cur+" terminou. Fim da execução."});
+ const res=tasks.map(x=>({...x,end:end[x.id],tv:end[x.id]-x.c,tw:end[x.id]-x.c-x.d}));
+ const avg=k=>res.reduce((s,r)=>s+r[k],0)/res.length;
+ const segs=[];ticks.forEach((k,i)=>{const l=segs[segs.length-1];l&&l.run===k.run?l.b=i+1:segs.push({run:k.run,a:i,b:i+1})});
+ return{pol,tasks,ticks,events,res,segs,end:t,mw:avg("tw"),mv:avg("tv")};
+}
+const f=n=>Number.isInteger(n)?String(n):n.toFixed(2).replace(".",",");
+
+/* ---------- gráfico ---------- */
+function chart(S,u,upto=S.end){
+ const n=S.tasks.length,L=34,H=70,W=L+S.end*u+24,base=n*H+10,y=i=>base-35-i*H;
+ let s=`<svg width="${W}" height="${base+32}" viewBox="0 0 ${W} ${base+32}" role="img" aria-label="Gráfico ${POL[S.pol]}">`;
+ const x=t=>L+t*u;
+ S.segs.forEach(g=>{if(g.run==="CS"&&g.a<upto){const w=(Math.min(g.b,upto)-g.a)*u;s+=`<rect x="${x(g.a)}" y="8" width="${w}" height="${base-8}" fill="#d9deea"/><text x="${x(g.a)+w/2}" y="20" text-anchor="middle" font-size="11" fill="#525d75">TC</text>`}});
+ const marks=new Set([0,S.end]);S.segs.forEach(g=>marks.add(g.a));S.tasks.forEach(k=>marks.add(k.c));
+ marks.forEach(m=>{if(m<=upto)s+=`<line x1="${x(m)}" x2="${x(m)}" y1="24" y2="${base}" stroke="#aab4c8" stroke-dasharray="3 4"/>`});
+ S.tasks.forEach((k,i)=>{
+  const yy=y(i),c=COL[k.id],end=S.res[i].end;
+    for(let t=k.c;t<Math.min(end,upto);t++)if(S.ticks[t].run!==k.id){
+   let d=`M${x(t)} ${yy}`;const h=u/4;for(let j=0;j<4;j++)d+=`q${h/2} ${j%2?5:-5} ${h} 0`;
+   s+=`<path d="${d}" fill="none" stroke="${c}" stroke-width="2" opacity=".65"/>`}
+  const mine=S.segs.filter(g=>g.run===k.id);
+  mine.forEach((g,j)=>{if(g.a>=upto)return;const b=Math.min(g.b,upto),w=(b-g.a)*u;
+   s+=`<rect x="${x(g.a)}" y="${yy-7}" width="${w}" height="14" rx="2" fill="${c}"/><text x="${x(g.a)+w/2}" y="${yy-12}" text-anchor="middle" font-size="13" font-weight="700" fill="#17233b">${b-g.a}</text>`;
+   if(j>0)s+=`<path d="M${x(g.a)-1} ${yy+10}l8 5-8 5z" fill="${c}"/>`;
+   if(g.b<end&&g.b<=upto)s+=`<path d="M${x(g.b)-6} ${yy+10}v10M${x(g.b)-2} ${yy+10}v10" stroke="${c}" stroke-width="2"/>`});
+  if(end<=upto)s+=`<line x1="${x(end)}" x2="${x(end)}" y1="${yy-13}" y2="${yy+13}" stroke="#17233b" stroke-width="3"/>`;
+  if(k.c<=upto)s+=`<circle cx="${x(k.c)}" cy="${yy}" r="6" fill="#0f1b33"/>`;
+ });
+ s+=`<line x1="${L}" x2="${W-6}" y1="${base}" y2="${base}" stroke="#17233b" stroke-width="2"/>`;
+ for(let t=0;t<=S.end;t++){s+=`<line x1="${x(t)}" x2="${x(t)}" y1="${base}" y2="${base+4}" stroke="#17233b"/>`;
+  if(u>=18||marks.has(t))s+=`<text x="${x(t)}" y="${base+18}" text-anchor="middle" font-size="${u<14?9:11}">${t}</text>`}
+ if(upto<S.end)s+=`<line x1="${x(upto)}" x2="${x(upto)}" y1="10" y2="${base}" stroke="#c22b2b" stroke-width="2"/>`;
+ S.tasks.forEach((k,i)=>{s+=`<g class="lb"><rect x="0" y="${y(i)-11}" width="28" height="22" rx="5" fill="#fff"/><text x="5" y="${y(i)+5}" font-weight="700" fill="${COL[k.id]}">${k.id}</text></g>`});
+ return s+"</svg>";
+}
+const legend=`<p><small>● chegada · barra = execução (número = duração) · onda = espera · ‖ interrompida · ▶ retomada · traço preto = término · faixa cinza TC = troca de contexto</small></p>`;
+const chartBox=S=>`<div class="row"><button data-z="-1">Zoom −</button><button data-z="1">Zoom +</button><button data-z="0">Ver tudo</button></div><div class="scroll chart" data-p="${S.pol}" data-u="24">${chart(S,24)}</div>${legend}`;
+
+/* ---------- cálculos ---------- */
+const table=(h,rows)=>`<div class="scroll"><table><tr>${h.map(c=>`<th>${c}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+function calc(S){
+ const sum=k=>S.res.map(r=>r[k]).join(" + "),tot=k=>S.res.reduce((a,r)=>a+r[k],0);
+ return `<h3>Tempo de vida = término − chegada</h3>${S.res.map(r=>`<div>${r.id}: ${r.end} − ${r.c} = <b>${r.tv}</b></div>`).join("")}
+ <h3>Tempo de espera = vida − duração</h3>${S.res.map(r=>`<div>${r.id}: ${r.tv} − ${r.d} = <b>${r.tw}</b></div>`).join("")}
+ <h3>Médias</h3><div class="formula">Vida média = (${sum("tv")}) ÷ 3 = ${tot("tv")} ÷ 3 = <b>${f(S.mv)} u.t.</b></div>
+ <div class="formula">Espera média = (${sum("tw")}) ÷ 3 = ${tot("tw")} ÷ 3 = <b>${f(S.mw)} u.t.</b></div>`;
+}
+const data=ts=>table(["Tarefa","Chegada","Duração","Prioridade"],ts.map(x=>[x.id,x.c,x.d,x.p]));
+
+/* ---------- aulas ---------- */
+const INFO={
+fcfs:["<b>First Come, First Served</b>: quem chega primeiro é atendido primeiro, como fila de banco.","Não é preemptivo: quem pegou a CPU só sai quando termina.","Olhe a coluna <b>chegada</b>. Vence a menor.","Cada tarefa que chega entra no fim da fila."],
+sjf:["<b>Shortest Job First</b>: a tarefa mais curta primeiro.","Não é preemptivo. A escolha só acontece quando a CPU fica livre.","Entre as que <b>já chegaram</b>, vence a menor <b>duração</b>. Em t=0 só existe T1, então ela executa mesmo sendo a maior.","Organize as prontas da menor para a maior duração."],
+srtf:["<b>Shortest Remaining Time First</b>: o SJF com preempção.","A cada chegada, compare o tempo que <b>falta</b>. Se a nova precisar de menos, ela interrompe a atual.","Vence o menor <b>tempo restante</b>. No empate, menor número.","Fila ordenada pelo restante. Sempre atualize: restante = duração − o que já executou."],
+prio:["Cada tarefa tem uma prioridade. Nesta prova, <b>número maior = mais prioridade</b>.","Não preemptivo: uma tarefa mais prioritária que chega precisa esperar a atual terminar.","Quando a CPU ficar livre, pegue a maior <b>prioridade</b> entre as que já chegaram.","Fila ordenada da maior para a menor prioridade."],
+priop:["Prioridade com preempção.","Se chegar alguém com prioridade <b>maior</b> que a atual, a atual é interrompida na hora e volta a esperar, guardando o que falta.","A cada chegada e a cada término, escolha a maior prioridade.","A interrompida fica na fila com o tempo restante."],
+rr:["<b>Round Robin</b> (circular): todos se revezam em fatias de tempo.",`Cada tarefa usa a CPU por no máximo ${Q} u.t. (o quantum).`,"Vence a primeira da fila. Prioridade e duração <b>não importam</b>.","Fila circular: quem usa o quantum e não termina volta para o fim."]};
+const exState={};
+function lesson(p){
+ const S=sim(p,EXAM),i=INFO[p],k=ORDER.indexOf(p);
+ let h=`<h1>${POL[p]}</h1><div class="card"><h2>1. O que é e como funciona</h2><p>${i[0]}</p><p>${i[1]}</p><h3>Quem executa primeiro?</h3><p>${i[2]}</p><h3>Como organizar a fila</h3><p>${i[3]}</p></div>
+ <div class="card"><h2>2. Como resolver no papel</h2><ol><li>Desenhe uma linha para cada tarefa e marque a chegada com uma bolinha.</li><li>Em t=0, e nos momentos de decisão, liste só quem já chegou e não terminou.</li><li>Aplique a regra e desenhe a barra. <b>Início</b> = instante em que ganha a CPU.</li><li><b>Fim do trecho</b> = início + o tempo que executa sem parar. A tarefa termina quando o restante chega a 0.</li><li>Desenhe onda onde ela já chegou, não terminou e não está executando.</li><li>Calcule vida, espera e médias.</li></ol></div>`;
+ if(p==="rr")h+=rrExtra(S);
+ h+=`<div class="card"><h2>3. Exemplo da prova, passo a passo</h2>${data(EXAM)}<ol class="ev">${S.events.map(e=>`<li><b>t=${e.t}:</b> ${e.text}</li>`).join("")}</ol></div>
+ <div class="card"><h2>4. Gráfico</h2>${chartBox(S)}</div><div class="card"><h2>5. Cálculos</h2>${calc(S)}<p><small>Conferência da espera: conte as u.t. com onda na linha da tarefa (as trocas de contexto também contam).</small></p></div>
+ <div class="card"><h2>6. Sua vez (dados diferentes)</h2>${data(OTHER)}<p>Resolva no papel e preencha. A resposta só aparece depois que você tentar.</p><div id="ex"></div></div>
+ <div class="row">${k?`<a href="#${ORDER[k-1]}"><button>← ${POL[ORDER[k-1]]}</button></a>`:""}<a href="#${ORDER[k+1]||"sim"}"><button class="p">${ORDER[k+1]?POL[ORDER[k+1]]:"Simulador"} →</button></a></div>`;
+ return h;
+}
+function rrExtra(S){
+ const rows=S.segs.flatMap(g=>{const out=[];if(g.run==="CS")return[[g.a+"–"+g.b,"Troca de contexto","ninguém executa"]];
+  for(let a=g.a;a<g.b;a+=Q){const b=Math.min(a+Q,g.b);out.push([a+"–"+b,`<b style="color:${COL[g.run]}">${g.run}</b>`,`${g.run}: ${S.ticks[a].rem[g.run]} − ${b-a} = ${S.ticks[a].rem[g.run]-(b-a)}`])}return out});
+ const t2=S.res[1],t3=S.res[2],at=S.ticks[15];
+ return `<div class="card"><h2>Aula especial: entenda o mecanismo</h2>
+ <h3>Quantum</h3><p>É o tempo máximo de CPU por vez: ${Q} u.t. Se terminar antes, a tarefa sai antes e o resto do quantum não é desperdiçado.</p>
+ <h3>Fila circular</h3><p>Sai da frente → executa → se ainda falta, volta ao fim. Em t=2, T2 e T3 já chegaram, então entram <b>antes</b> de T1 voltar: T2, T3, T1.</p>
+ <h3>Tempo restante</h3><p>Restante novo = restante antigo − tempo executado. T1: 10 → 8 → 6 → ...</p>
+ <h3>Troca de contexto</h3><p>O sistema salva os registradores e o contador de programa da tarefa que sai e restaura os da que entra. Isso é trabalho do sistema operacional: gasta ${CS} u.t. em que nenhuma tarefa avança.</p>
+ <h3>Estados</h3><p><b>Pronta</b>: chegou e espera a CPU. <b>Executando</b>: está na CPU. <b>Bloqueada</b>: espera E/S (não ocorre aqui, pois todas só usam processador). <b>Encerrada</b>: restante 0. Durante a troca, a próxima tarefa ainda é considerada pronta.</p></div>
+ <div class="card warn"><h2>Convenções usadas</h2><p>Não há troca de contexto antes da primeira tarefa, nem quando a tarefa que continua é a mesma (T1 sozinha no final). Se o seu professor contar essas trocas, os tempos mudam: confirme com ele.</p></div>
+ <div class="card"><h2>Tabela intervalo a intervalo</h2>${table(["Intervalo","Tarefa ou troca","Tempo restante"],rows)}</div>
+ <div class="card"><h2>Perguntas da prova (tente antes de abrir)</h2>
+ <details><summary>g) Tempo de espera de T2?</summary><p>T2 chega em ${t2.c} e termina em ${t2.end}. Vida = ${t2.end} − ${t2.c} = ${t2.tv}. Espera = ${t2.tv} − ${t2.d} = <b>${t2.tw} u.t.</b></p></details>
+ <details><summary>h) Tempo de vida de T3?</summary><p>${t3.end} − ${t3.c} = <b>${t3.tv} u.t.</b></p></details>
+ <details><summary>i) Estados no instante 15?</summary><p>O instante 15 está dentro da troca de contexto de 14 a 16. Nenhuma executa: T1 pronta (restam ${at.rem.T1}), T2 pronta (restam ${at.rem.T2}, é a próxima), T3 pronta (restam ${at.rem.T3}). Nenhuma bloqueada ou encerrada.</p><p class="no">Atenção: a prova fala em "04 tarefas", mas a tabela só tem 3. A resposta considera T1, T2 e T3.</p></details>
+ <details><summary>Médias de espera e de vida?</summary>${calc(S)}</details></div>`;
+}
+
+/* ---------- questionários ---------- */
+function quiz(el,pol,ts){
+ const S=sim(pol,ts),runs=S.segs.filter(g=>g.run!=="CS").map(g=>g.run);
+ const second=runs.find(r=>r!==runs[0]),r=S.res[1],z=S.res[2];
+ const proof=x=>`${x.id}: término ${x.end}, chegada ${x.c}. Vida = ${x.end} − ${x.c} = ${x.tv}. Espera = ${x.tv} − ${x.d} = ${x.tw}.`;
+ const why=id=>{const a=S.ticks.findIndex(k=>k.run===id);return S.events.filter(e=>e.t<=a).map(e=>"t="+e.t+": "+e.text).join(" ")};
+ const qs=[["Qual tarefa executa primeiro?",runs[0],why(runs[0]),1],["Qual é a próxima tarefa diferente a executar?",second,why(second),1],
+  ["Em que instante T2 termina?",r.end,proof(r)],["Quanto tempo T3 ficou esperando?",z.tw,proof(z)],["Qual é o tempo de vida de T2?",r.tv,proof(r)],
+  ["Tempo médio de espera (2 casas)",S.mw,S.res.map(proof).join(" ")+` Média = ${f(S.mw)}.`],["Tempo médio de vida (2 casas)",S.mv,S.res.map(proof).join(" ")+` Média = ${f(S.mv)}.`]];
+ el.innerHTML=qs.map((q,i)=>`<div class="q"><b>${i+1}. ${q[0]}</b><div class="row">${q[3]?`<select><option value="">Escolha</option>${ts.map(x=>`<option>${x.id}</option>`).join("")}</select>`:`<input inputmode="decimal" aria-label="resposta">`}<button data-i="${i}">Responder</button></div><div></div></div>`).join("");
+ el.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  const q=qs[b.dataset.i],box=b.closest(".q"),v=box.querySelector("input,select").value.trim(),out=box.lastElementChild;
+  if(!v){out.textContent="Escreva sua resposta primeiro.";return}
+  const ok=q[3]?v===q[1]:Math.abs(parseFloat(v.replace(",","."))-q[1])<0.011;
+  out.innerHTML=`<span class="${ok?"ok":"no"}">${ok?"✔ Acertou!":"✘ Errou."}</span> Resposta: <b>${q[3]?q[1]:f(q[1])}</b><br><small>${q[2]}</small>`;
+ });
+}
+
+/* ---------- páginas ---------- */
+function home(){return `<div class="card"><h1>Se reprovou, estude.</h1><p>Aprenda escalonamento de processos do zero, entendendo o porquê de cada número.</p><p>O <b>escalonador</b> é a parte do sistema operacional que decide qual tarefa usa o processador.</p>${data(EXAM)}<p><b>Chegada</b>: quando a tarefa entra. <b>Duração</b>: quanto de CPU precisa. <b>Prioridade</b>: maior número vence.</p><a href="#formulas"><button class="p">Começar pelas fórmulas</button></a></div>
+<div class="grid">${ORDER.map(p=>`<div class="card"><h2>${POL[p]}</h2><p>${INFO[p][0]}</p><a href="#${p}"><button>Abrir aula</button></a></div>`).join("")}</div>`}
+function formulas(){return `<h1>Fórmulas</h1><div class="card"><p>Exemplo: T2 no FCFS chega em 1, executa 4 e termina em 14.</p>
+<h2>Tempo de vida</h2><div class="formula">término − chegada = 14 − 1 = 13</div><p>É todo o tempo desde que entrou até sair. Subtraímos a chegada porque antes dela a tarefa não existia.</p>
+<h2>Tempo de espera</h2><div class="formula">vida − execução = 13 − 4 = 9</div><p>Da vida inteira, tiramos o tempo em que estava executando.</p>
+<h2>Média de espera</h2><div class="formula">(0 + 9 + 12) ÷ 3 = 21 ÷ 3 = 7</div><h2>Média de vida</h2><div class="formula">(10 + 13 + 15) ÷ 3 = 38 ÷ 3 = 12,67</div><p>Some os três valores e divida pela quantidade de tarefas.</p><a href="#fcfs"><button class="p">Ir para FCFS</button></a></div>`}
+function compare(){const all=ORDER.map(p=>sim(p,EXAM)),mw=Math.min(...all.map(s=>s.mw)),mv=Math.min(...all.map(s=>s.mv));
+ return `<h1>Comparação (questão j)</h1><div class="card">${table(["Política","Espera média","Vida média"],all.map(s=>[POL[s.pol],s.mw===mw?`<span class="ok">${f(s.mw)}</span>`:f(s.mw),s.mv===mv?`<span class="ok">${f(s.mv)}</span>`:f(s.mv)]))}<p><b>SRTF</b> tem os menores tempos: atende primeiro o que falta menos, então as curtas saem rápido e menos tarefas ficam esperando.</p><p>O RR é o pior nas médias aqui por causa das trocas de contexto, mas dá resposta rápida a todos.</p><p><small>O PDF não traz gabarito: os resultados deste site foram calculados a partir do enunciado.</small></p></div>`}
+function train(){return `<h1>Modo treinamento</h1><div class="card"><div class="row"><select id="tp">${ORDER.map(p=>`<option value="${p}">${POL[p]}</option>`).join("")}</select><select id="td"><option value="e">Dados da prova</option><option value="n">Dados sorteados</option></select><button class="p" id="go">Novo exercício</button></div><p><small>Regras: maior número = maior prioridade; empate, menor i; RR com quantum 2 e troca 2.</small></p><div id="tdata"></div><div id="tq"></div></div>`}
+function startTrain(){const $=id=>document.getElementById(id),r=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+ const go=()=>{let ts=EXAM;if($("td").value==="n"){const p=[1,2,3].sort(()=>Math.random()-.5);ts=[{id:"T1",c:0,d:r(5,9),p:p[0]},{id:"T2",c:r(1,2),d:r(2,5),p:p[1]},{id:"T3",c:r(2,4),d:r(1,4),p:p[2]}]}
+  $("tdata").innerHTML=data(ts);quiz($("tq"),$("tp").value,ts)};
+ $("go").onclick=$("tp").onchange=$("td").onchange=go;go()}
+
+/* ---------- simulador ---------- */
+let timer=null;
+function simPage(){return `<h1>Simulador</h1><div class="card"><div class="row"><select id="sp">${ORDER.map(p=>`<option value="${p}">${POL[p]}</option>`).join("")}</select><select id="sv"><option value="1200">Lento</option><option value="700" selected>Normal</option><option value="300">Rápido</option></select></div>
+<div class="row"><button class="p" id="bi">Iniciar</button><button id="bp">Pausar</button><button id="bc">Continuar</button><button id="bm">Voltar 1</button><button id="bM">Avançar 1</button></div><input type="range" id="sr" min="0" value="0" aria-label="instante"><div id="out"></div></div>`}
+function startSim(){const $=id=>document.getElementById(id);let S,t=0;
+ const stop=()=>{clearInterval(timer);timer=null;draw()};
+ const play=()=>{clearInterval(timer);if(t>=S.end)t=0;timer=setInterval(()=>{t++;if(t>=S.end){t=S.end;stop()}else draw()},+$("sv").value);draw()};
+ function draw(){
+  const k=S.ticks[t];$("sr").value=t;$("bp").disabled=!timer;$("bc").disabled=!!timer||t===0||t>=S.end;$("bm").disabled=t===0;$("bM").disabled=t>=S.end;
+  const rows=S.tasks.map((x,i)=>{const rem=k?k.rem[x.id]:0,st=t<x.c?"não chegou":t>=S.res[i].end?"encerrada":k.run===x.id?"executando":"pronta";return[x.id,rem,`<span class="tag">${st}</span>`]});
+  const ev=[...S.events].reverse().find(e=>e.t<=t);
+  const now=!k?"Execução encerrada":k.run==="CS"?"Troca de contexto":k.run?k.run+" executando":"CPU ociosa";
+  $("out").innerHTML=`<h2>${k?`Intervalo ${t}–${t+1}`:`Instante ${t}`}: ${now}</h2><p>Fila: ${k&&k.q.length?k.q.map(q=>`<span class="tag" style="color:${COL[q]}">${q}</span>`).join(" → "):"vazia"}</p>${table(["Tarefa","Restante","Estado"],rows)}<p><small>Bloqueada: nenhuma, pois as tarefas não fazem E/S.</small></p><div class="formula">Última decisão (t=${ev.t}): ${ev.text}</div><div class="scroll" id="sc">${chart(S,24,t)}</div>${legend}`;
+  $("sc").scrollLeft=Math.max(0,t*24-$("sc").clientWidth/2);
+ }
+ const load=()=>{S=sim($("sp").value,EXAM);t=0;$("sr").max=S.end;stop()};
+ $("sp").onchange=load;$("bi").onclick=()=>{t=0;play()};$("bp").onclick=stop;$("bc").onclick=play;
+ $("bm").onclick=()=>{t--;stop()};$("bM").onclick=()=>{t++;stop()};$("sr").oninput=e=>{t=+e.target.value;stop()};$("sv").onchange=()=>{if(timer)play()};load()}
+
+/* ---------- navegação ---------- */
+const PAGES={inicio:"Início",formulas:"Fórmulas",...POL,sim:"Simulador",treino:"Treino",comparar:"Comparação"};
+function render(){
+ clearInterval(timer);timer=null;
+ let p=location.hash.slice(1);if(!PAGES[p])p="inicio";
+ document.getElementById("nav").innerHTML=Object.entries(PAGES).map(([k,v])=>`<a href="#${k}" class="${k===p?"on":""}">${v}</a>`).join("");
+ document.getElementById("app").innerHTML=POL[p]?lesson(p):{inicio:home,formulas,sim:simPage,treino:train,comparar:compare}[p]();
+ if(POL[p])quiz(document.getElementById("ex"),p,OTHER);
+ if(p==="sim")startSim();if(p==="treino")startTrain();
+ document.querySelector("nav a.on").scrollIntoView({block:"nearest",inline:"center"});scrollTo(0,0);
+}
+document.addEventListener("click",e=>{const z=e.target.dataset.z;if(z===undefined)return;
+ const box=e.target.parentElement.nextElementSibling,S=sim(box.dataset.p,EXAM);
+ let u=+box.dataset.u;u=z==="0"?(box.clientWidth-60)/S.end:Math.min(48,Math.max(8,u+6*z));box.dataset.u=u;box.innerHTML=chart(S,u)});
+document.addEventListener("scroll",e=>{const b=e.target;if(b.querySelectorAll)b.querySelectorAll(".lb").forEach(l=>l.setAttribute("transform",`translate(${b.scrollLeft})`))},true);
+addEventListener("hashchange",render);render();
+</script>
+</body>
+</html>
